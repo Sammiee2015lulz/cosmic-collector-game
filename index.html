@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cosmic Collector - Daily Fun Game</title>
+<style>
+  body {
+    margin: 0;
+    background: #0a0a1a;
+    color: #fff;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  h1 {
+    text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff;
+    margin: 10px 0;
+  }
+  #info {
+    margin-bottom: 10px;
+    font-size: 18px;
+  }
+  canvas {
+    border: 2px solid #00ffff;
+    box-shadow: 0 0 20px #00ffff;
+    background: #000011;
+  }
+  #controls {
+    margin-top: 10px;
+    font-size: 14px;
+    opacity: 0.8;
+  }
+  button {
+    margin-top: 10px;
+    padding: 8px 16px;
+    background: #00ffff;
+    color: #000;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  button:hover {
+    background: #00cccc;
+  }
+</style>
+</head>
+<body>
+<h1>🚀 Cosmic Collector</h1>
+<div id="info">Score: <span id="score">0</span> | Lives: <span id="lives">3</span> | Best: <span id="best">0</span></div>
+<canvas id="gameCanvas" width="800" height="500"></canvas>
+<div id="controls">Use Arrow Keys or WASD to move | Collect yellow stars ★ | Avoid red asteroids ☄️</div>
+<button id="restartBtn" style="display:none;">Play Again</button>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const bestEl = document.getElementById('best');
+const restartBtn = document.getElementById('restartBtn');
+
+let score = 0;
+let lives = 3;
+let best = localStorage.getItem('cosmicBest') || 0;
+bestEl.textContent = best;
+
+let player = { x: 400, y: 450, radius: 20, speed: 5, color: '#00ffff' };
+let stars = [];
+let asteroids = [];
+let particles = [];
+let keys = {};
+let gameRunning = true;
+let spawnTimer = 0;
+let difficulty = 1;
+
+function random(min, max) {
+  return Math.random() * (max - min) + min;
+}
+
+function spawnStar() {
+  stars.push({
+    x: random(30, canvas.width - 30),
+    y: -20,
+    radius: random(8, 15),
+    speed: random(2, 4) * difficulty,
+    color: '#ffff00',
+    glow: true
+  });
+}
+
+function spawnAsteroid() {
+  asteroids.push({
+    x: random(30, canvas.width - 30),
+    y: -30,
+    radius: random(15, 25),
+    speed: random(3, 6) * difficulty,
+    color: '#ff3333',
+    rotation: 0,
+    rotSpeed: random(-0.1, 0.1)
+  });
+}
+
+function createParticles(x, y, color, count = 10) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: random(-3, 3),
+      vy: random(-3, 3),
+      life: 30,
+      color,
+      size: random(2, 5)
+    });
+  }
+}
+
+function update() {
+  if (!gameRunning) return;
+
+  // Player movement
+  if (keys['ArrowLeft'] || keys['a'] || keys['A']) player.x -= player.speed;
+  if (keys['ArrowRight'] || keys['d'] || keys['D']) player.x += player.speed;
+  if (keys['ArrowUp'] || keys['w'] || keys['W']) player.y -= player.speed;
+  if (keys['ArrowDown'] || keys['s'] || keys['S']) player.y += player.speed;
+
+  // Boundaries
+  player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+  player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+
+  // Spawning
+  spawnTimer++;
+  if (spawnTimer % Math.max(30, 60 - difficulty * 5) === 0) {
+    if (Math.random() < 0.7) spawnStar();
+    else spawnAsteroid();
+  }
+  if (spawnTimer % 300 === 0) difficulty += 0.1;
+
+  // Update stars
+  for (let i = stars.length - 1; i >= 0; i--) {
+    const s = stars[i];
+    s.y += s.speed;
+    if (s.y > canvas.height + 20) {
+      stars.splice(i, 1);
+      continue;
+    }
+    // Collision with player
+    const dx = s.x - player.x;
+    const dy = s.y - player.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < s.radius + player.radius) {
+      score += 10;
+      scoreEl.textContent = score;
+      createParticles(s.x, s.y, '#ffff00', 15);
+      stars.splice(i, 1);
+      if (score > best) {
+        best = score;
+        localStorage.setItem('cosmicBest', best);
+        bestEl.textContent = best;
+      }
+    }
+  }
+
+  // Update asteroids
+  for (let i = asteroids.length - 1; i >= 0; i--) {
+    const a = asteroids[i];
+    a.y += a.speed;
+    a.rotation += a.rotSpeed;
+    if (a.y > canvas.height + 30) {
+      asteroids.splice(i, 1);
+      continue;
+    }
+    const dx = a.x - player.x;
+    const dy = a.y - player.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < a.radius + player.radius) {
+      lives--;
+      livesEl.textContent = lives;
+      createParticles(player.x, player.y, '#ff3333', 20);
+      asteroids.splice(i, 1);
+      if (lives <= 0) {
+        gameOver();
+      }
+    }
+  }
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Background stars
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 50; i++) {
+    ctx.fillRect((i * 37) % canvas.width, (i * 53 + Date.now() / 50) % canvas.height, 1, 1);
+  }
+
+  // Draw stars
+  stars.forEach(s => {
+    ctx.save();
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = s.color;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+    ctx.fill();
+    // Star shape
+    ctx.beginPath();
+    for (let j = 0; j < 5; j++) {
+      const angle = (j * 2 * Math.PI / 5) - Math.PI / 2;
+      const x = s.x + Math.cos(angle) * s.radius * 1.5;
+      const y = s.y + Math.sin(angle) * s.radius * 1.5;
+      if (j === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Draw asteroids
+  asteroids.forEach(a => {
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.rotation);
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = a.color;
+    ctx.fillStyle = a.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -a.radius);
+    for (let j = 1; j < 8; j++) {
+      const angle = (j / 8) * Math.PI * 2;
+      const r = a.radius * (0.7 + Math.random() * 0.3);
+      ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Draw player
+  ctx.save();
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = player.color;
+  ctx.fillStyle = player.color;
+  ctx.beginPath();
+  ctx.moveTo(player.x, player.y - player.radius);
+  ctx.lineTo(player.x + player.radius * 0.7, player.y + player.radius * 0.5);
+  ctx.lineTo(player.x - player.radius * 0.7, player.y + player.radius * 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Draw particles
+  particles.forEach(p => {
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = p.life / 30;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  if (!gameRunning) {
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#00ffff';
+    ctx.font = 'bold 48px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 20);
+    ctx.font = '24px Segoe UI';
+    ctx.fillText(`Final Score: ${score}`, canvas.width / 2, canvas.height / 2 + 30);
+  }
+}
+
+function gameOver() {
+  gameRunning = false;
+  restartBtn.style.display = 'block';
+}
+
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+document.addEventListener('keydown', e => keys[e.key] = true);
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+restartBtn.addEventListener('click', () => {
+  score = 0;
+  lives = 3;
+  difficulty = 1;
+  stars = [];
+  asteroids = [];
+  particles = [];
+  player.x = 400;
+  player.y = 450;
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+  gameRunning = true;
+  restartBtn.style.display = 'none';
+  spawnTimer = 0;
+});
+
+gameLoop();
+</script>
+</body>
+</html>
